@@ -42,6 +42,8 @@ function App() {
   const [bestRecord, setBestRecord] = useState(() => JSON.parse(localStorage.getItem('bestRecord')) || 0);
 
   const [mainTimerMode, setMainTimerMode] = useState('pomodoro');
+  const [isTimerFullscreen, setIsTimerFullscreen] = useState(false);
+  const [isLandscape, setIsLandscape] = useState(false);
   
   // Pomodoro state
   const [timeLeft, setTimeLeft] = useState(25 * 60);
@@ -64,6 +66,28 @@ function App() {
   const dragItem = useRef(null);
   const dragOverItem = useRef(null);
   const currentMonthRef = useRef(null);
+
+  // Yatay ekran (Landscape) algılama
+  useEffect(() => {
+    const checkLandscape = () => {
+      const landscape = window.innerWidth > window.innerHeight && window.innerHeight < 550;
+      setIsLandscape(landscape);
+    };
+    checkLandscape();
+    window.addEventListener('resize', checkLandscape);
+    window.addEventListener('orientationchange', checkLandscape);
+    return () => {
+      window.removeEventListener('resize', checkLandscape);
+      window.removeEventListener('orientationchange', checkLandscape);
+    };
+  }, []);
+
+  // Timer ekranından çıkıldığında tam ekranı kapat
+  useEffect(() => {
+    if (currentView !== 'timer') {
+      setIsTimerFullscreen(false);
+    }
+  }, [currentView]);
 
   useEffect(() => {
     const themeColor = isDarkMode ? '#000000' : '#F2F2F7';
@@ -306,6 +330,49 @@ function App() {
   const checkColor = isDarkMode ? 'bg-[#7D53F9] border-[#7D53F9]' : 'bg-[#5E5CE6] border-[#5E5CE6]';
 
   const isAnyTimerRunning = isTimerRunning || isStopwatchRunning || isCustomRunning;
+  const showFullscreenTimer = currentView === 'timer' && (isTimerFullscreen || isLandscape);
+
+  // Tam ekran modundaki aktif zaman ve kontroller
+  const getActiveFullscreenData = () => {
+    if (mainTimerMode === 'pomodoro') {
+      return {
+        label: timerMode === 'focus' ? 'POMODORO • FOCUS' : 'POMODORO • BREAK',
+        display: formatTime(timeLeft),
+        isRunning: isTimerRunning,
+        colorClass: isTimerRunning ? 'text-emerald-500' : (isDarkMode ? 'text-white' : 'text-gray-900'),
+        onToggle: toggleTimer,
+        onReset: resetTimer,
+      };
+    }
+    if (mainTimerMode === 'stopwatch') {
+      if (stopwatchSubMode === 'countup') {
+        return {
+          label: 'STOPWATCH • COUNT UP',
+          display: formatTime(stopwatchTime),
+          isRunning: isStopwatchRunning,
+          colorClass: isStopwatchRunning ? 'text-amber-500' : (isDarkMode ? 'text-white' : 'text-gray-900'),
+          onToggle: toggleStopwatch,
+          onReset: resetStopwatch,
+        };
+      }
+      return {
+        label: 'STOPWATCH • COUNTDOWN',
+        display: formatTime(customTimeLeft),
+        isRunning: isCustomRunning,
+        colorClass: isCustomRunning ? 'text-emerald-500' : (isDarkMode ? 'text-white' : 'text-gray-900'),
+        onToggle: toggleCustomTimer,
+        onReset: resetCustomTimer,
+      };
+    }
+    const clockParts = formatClockParts(currentTime);
+    return {
+      label: consistentDate.toUpperCase(),
+      display: clockParts.time,
+      period: clockParts.period,
+      isClock: true,
+      colorClass: isDarkMode ? 'text-white' : 'text-gray-900',
+    };
+  };
 
   const Header = ({ onBack }) => (
     <div className="flex justify-between items-center w-full px-1 mb-6 sm:mb-8">
@@ -330,6 +397,81 @@ function App() {
       </button>
     </div>
   );
+
+  // TAM EKRAN / STANDBY TIMER GÖRÜNÜMÜ
+  if (showFullscreenTimer) {
+    const fs = getActiveFullscreenData();
+    return (
+      <div
+        className={`fixed inset-0 z-50 ${bgApp} flex flex-col items-center justify-between transition-colors duration-500 select-none overflow-hidden`}
+        style={{
+          paddingTop: 'max(1.25rem, env(safe-area-inset-top))',
+          paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))',
+          paddingLeft: 'max(1.5rem, env(safe-area-inset-left))',
+          paddingRight: 'max(1.5rem, env(safe-area-inset-right))',
+        }}
+      >
+        {/* Üst bilgi ve çıkış butonu */}
+        <div className="w-full flex items-center justify-between">
+          <span className={`text-[11px] sm:text-xs font-bold uppercase tracking-widest ${textMuted}`}>
+            {fs.label}
+          </span>
+          {!isLandscape && (
+            <button
+              onClick={() => setIsTimerFullscreen(false)}
+              aria-label="Exit fullscreen"
+              className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-90 ${isDarkMode ? 'bg-[#1C1C1E] text-gray-300 hover:text-white' : 'bg-white text-gray-700 shadow-sm hover:text-black'}`}
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          )}
+        </div>
+
+        {/* Dev Saat / Sayaç */}
+        <div className="flex-1 flex items-center justify-center w-full">
+          <div className={`flex items-baseline justify-center font-black tracking-tighter tabular-nums leading-none transition-colors duration-500 ${fs.colorClass}`}>
+            <span style={{ fontSize: 'min(23vw, 46vh)' }}>{fs.display}</span>
+            {fs.period && (
+              <span
+                className="font-extrabold ml-3 text-gray-400"
+                style={{ fontSize: 'min(7vw, 14vh)' }}
+              >
+                {fs.period}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Alt Kontroller (Sadece sayaç modlarında) */}
+        <div className="h-16 flex items-center justify-center gap-6">
+          {!fs.isClock && (
+            <>
+              <button
+                onClick={fs.onReset}
+                aria-label="Reset"
+                className={`w-12 h-12 rounded-full flex items-center justify-center transition-all active:scale-90 opacity-75 hover:opacity-100 ${isDarkMode ? 'bg-[#1C1C1E] text-gray-300' : 'bg-white text-gray-600 shadow-sm'}`}
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+              </button>
+              <button
+                onClick={fs.onToggle}
+                aria-label={fs.isRunning ? 'Pause' : 'Start'}
+                className={`w-16 h-16 rounded-full flex items-center justify-center transition-all active:scale-95 shadow-lg ${fs.isRunning ? 'bg-amber-500 text-white shadow-amber-500/30' : 'bg-emerald-500 text-white shadow-emerald-500/30'}`}
+              >
+                {fs.isRunning ? (
+                  <svg className="w-7 h-7" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
+                ) : (
+                  <svg className="w-8 h-8 ml-0.5" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clipRule="evenodd" /></svg>
+                )}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div 
@@ -371,6 +513,10 @@ function App() {
                     <span className={`text-[10px] font-bold uppercase tracking-widest mt-1 transition-opacity ${isCompleted ? 'opacity-100 text-emerald-500' : 'opacity-0'}`}>Completed</span>
                   </div>
                 </div>
+
+                <span className={`mt-10 sm:mt-12 text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] opacity-60 group-hover:opacity-100 transition-opacity duration-300 ${textMuted}`}>
+                  Tap to enter
+                </span>
               </div>
 
               <div className="flex-[1.618]"></div>
@@ -502,8 +648,18 @@ function App() {
           <div className="space-y-5 sm:space-y-6 animate-in fade-in duration-300 w-full">
             <Header onBack={() => setCurrentView('home')} />
             
-            <div className="mb-4 px-1 text-center">
+            <div className="mb-4 px-1 flex items-center justify-between">
+              <div className="w-10"></div>
               <h2 className="text-3xl sm:text-4xl font-black tracking-tight">Timer</h2>
+              <button
+                onClick={() => setIsTimerFullscreen(true)}
+                aria-label="Fullscreen mode"
+                className={`w-10 h-10 rounded-full flex items-center justify-center transition-all active:scale-90 ${isDarkMode ? 'bg-[#1C1C1E] text-gray-300 hover:text-white' : 'bg-white text-gray-600 shadow-sm hover:text-black'}`}
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4" />
+                </svg>
+              </button>
             </div>
 
             <div className={`rounded-[2rem] sm:rounded-[2.5rem] p-6 sm:p-10 shadow-sm ${bgCard} flex flex-col items-center justify-center`}>
@@ -526,7 +682,7 @@ function App() {
                     <button onClick={() => switchTimerMode('focus')} className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${timerMode === 'focus' ? (isDarkMode ? 'bg-[#2C2C2E] text-white' : 'bg-gray-100 text-gray-900') : textMuted}`}>Focus</button>
                     <button onClick={() => switchTimerMode('break')} className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${timerMode === 'break' ? (isDarkMode ? 'bg-[#2C2C2E] text-white' : 'bg-gray-100 text-gray-900') : textMuted}`}>Break</button>
                   </div>
-                  <div className={`text-6xl sm:text-8xl font-black tracking-tighter mb-10 sm:mb-12 tabular-nums transition-colors duration-500 ${isTimerRunning ? 'text-emerald-500' : (isDarkMode ? 'text-white' : 'text-gray-900')}`}>
+                  <div className={`text-7xl sm:text-8xl font-black tracking-tighter mb-10 sm:mb-12 tabular-nums transition-colors duration-500 ${isTimerRunning ? 'text-emerald-500' : (isDarkMode ? 'text-white' : 'text-gray-900')}`}>
                     {formatTime(timeLeft)}
                   </div>
                   <div className="flex items-center gap-6">
@@ -549,7 +705,7 @@ function App() {
 
                   {stopwatchSubMode === 'countup' ? (
                     <>
-                      <div className={`text-6xl sm:text-8xl font-black tracking-tighter mb-10 sm:mb-12 tabular-nums transition-colors duration-500 ${isStopwatchRunning ? 'text-amber-500' : (isDarkMode ? 'text-white' : 'text-gray-900')}`}>
+                      <div className={`text-7xl sm:text-8xl font-black tracking-tighter mb-10 sm:mb-12 tabular-nums transition-colors duration-500 ${isStopwatchRunning ? 'text-amber-500' : (isDarkMode ? 'text-white' : 'text-gray-900')}`}>
                         {formatTime(stopwatchTime)}
                       </div>
                       <div className="flex items-center gap-6">
@@ -572,7 +728,7 @@ function App() {
                           −
                         </button>
 
-                        <div className={`text-6xl sm:text-8xl font-black tracking-tighter tabular-nums transition-colors duration-500 ${isCustomRunning ? 'text-emerald-500' : (isDarkMode ? 'text-white' : 'text-gray-900')}`}>
+                        <div className={`text-7xl sm:text-8xl font-black tracking-tighter tabular-nums transition-colors duration-500 ${isCustomRunning ? 'text-emerald-500' : (isDarkMode ? 'text-white' : 'text-gray-900')}`}>
                           {formatTime(customTimeLeft)}
                         </div>
 
@@ -620,7 +776,7 @@ function App() {
               {mainTimerMode === 'clock' && (
                 <div className="flex flex-col items-center justify-center mt-6 mb-10">
                   <div className={`flex items-baseline justify-center tracking-tighter tabular-nums ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>
-                    <span className="text-6xl sm:text-8xl font-black">{formatClockParts(currentTime).time}</span>
+                    <span className="text-7xl sm:text-8xl font-black">{formatClockParts(currentTime).time}</span>
                     <span className="text-2xl sm:text-3xl font-extrabold ml-2.5 text-gray-400">{formatClockParts(currentTime).period}</span>
                   </div>
                   <p className={`mt-5 text-sm font-bold uppercase tracking-widest ${textMuted}`}>Local Time</p>
@@ -636,7 +792,7 @@ function App() {
             <Header onBack={() => setCurrentView('home')} />
             
             <div className={`rounded-[2rem] sm:rounded-[2.5rem] p-5 sm:p-8 shadow-sm ${bgCard} w-full mt-2`}>
-              <h2 className="text-2xl sm:text-3xl font-black tracking-tight mb-6 sm:mb-8">{y} History</h2>
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight mb-6 sm:mb-8">{y} Chain</h2>
               
               <div className="grid grid-cols-2 gap-x-4 sm:gap-x-6 gap-y-8 sm:gap-y-10">
                 {monthsData.map((month, index) => {
